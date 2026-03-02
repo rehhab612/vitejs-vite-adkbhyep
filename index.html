@@ -1,0 +1,908 @@
+import { useState } from "react";
+
+const GLOBAL_CSS = `
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'IBM Plex Sans', system-ui, sans-serif; background: #f5f6f7; color: #1d2d3e; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #f0f1f2; }
+  ::-webkit-scrollbar-thumb { background: #c0c4c8; border-radius: 3px; }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+  .fade-up { animation: fadeUp 0.3s ease both; }
+  .card { background:#fff; border:1px solid #e5e7ea; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,0.05); transition:box-shadow 0.2s,border-color 0.2s; }
+  .card:hover { box-shadow:0 3px 12px rgba(0,0,0,0.09); }
+  .btn-primary { background:#e8590c; color:#fff; border:none; border-radius:6px; padding:8px 16px; font-size:13px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:background 0.15s; font-family:inherit; }
+  .btn-primary:hover { background:#cf4f0a; }
+  .btn-primary:disabled { opacity:0.6; cursor:not-allowed; }
+  .btn-ghost { background:transparent; color:#444; border:1px solid #dde0e3; border-radius:6px; padding:7px 14px; font-size:13px; font-weight:500; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:all 0.15s; font-family:inherit; }
+  .btn-ghost:hover { background:#f5f6f7; border-color:#bbb; }
+  .input-field { width:100%; background:#fff; border:1px solid #c9cbcd; border-radius:6px; padding:9px 12px; font-size:13px; color:#1d2d3e; font-family:inherit; transition:border-color 0.15s,box-shadow 0.15s; outline:none; }
+  .input-field:focus { border-color:#e8590c; box-shadow:0 0 0 3px rgba(232,89,12,0.1); }
+  .nav-tab { display:flex; align-items:center; gap:7px; padding:0 16px; height:44px; font-size:13px; font-weight:500; color:#556; cursor:pointer; border-bottom:2px solid transparent; transition:all 0.15s; white-space:nowrap; background:none; border-top:none; border-left:none; border-right:none; font-family:inherit; }
+  .nav-tab.active { color:#e8590c; border-bottom-color:#e8590c; font-weight:600; }
+  .nav-tab:hover:not(.active) { color:#1d2d3e; background:#fafbfc; }
+  .trow:hover { background:#fafbfc; }
+  .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.3); backdrop-filter:blur(3px); z-index:1000; display:flex; align-items:center; justify-content:center; padding:16px; animation:fadeIn 0.2s ease; }
+  .modal-box { background:#fff; border-radius:10px; box-shadow:0 20px 50px rgba(0,0,0,0.18); width:100%; max-height:88vh; overflow-y:auto; animation:fadeUp 0.22s ease; }
+`;
+
+const INITIAL_DATA = {
+  users: [
+    { id:1, name:"Administrateur", email:"admin@elh-locequip.fr", role:"admin", active:true },
+    { id:2, name:"Commercial", email:"commercial@elh-locequip.fr", role:"commercial", active:true },
+    { id:3, name:"Technicien", email:"tech@elh-locequip.fr", role:"technicien", active:true },
+    { id:4, name:"Comptable", email:"compta@elh-locequip.fr", role:"comptable", active:true },
+  ],
+  clients:[], equipments:[], contracts:[], invoices:[], maintenances:[],
+};
+
+const PERMISSIONS = {
+  admin:["read","create","edit","delete","export"],
+  commercial:["read","create","edit","export"],
+  technicien:["read","edit"],
+  comptable:["read","export"],
+};
+const ROLE_LABELS = { admin:"Administrateur", commercial:"Commercial", technicien:"Technicien", comptable:"Comptable" };
+const ROLE_COLORS = { admin:"#dc2626", commercial:"#0070f3", technicien:"#d97706", comptable:"#16a34a" };
+
+const STATUS_CFG = {
+  "Disponible":{bg:"#d4edda",color:"#155724"}, "Loué":{bg:"#cce5ff",color:"#004085"},
+  "Maintenance":{bg:"#fff3cd",color:"#856404"}, "Hors service":{bg:"#f8d7da",color:"#721c24"},
+  "En cours":{bg:"#cce5ff",color:"#004085"}, "Terminé":{bg:"#e2e3e5",color:"#383d41"},
+  "Confirmé":{bg:"#d4edda",color:"#155724"}, "Brouillon":{bg:"#f8f9fa",color:"#6c757d"},
+  "Annulé":{bg:"#f8d7da",color:"#721c24"}, "En litige":{bg:"#ffeeba",color:"#856404"},
+  "Payé":{bg:"#d4edda",color:"#155724"}, "En attente":{bg:"#fff3cd",color:"#856404"},
+  "Impayé":{bg:"#f8d7da",color:"#721c24"}, "Partiel":{bg:"#ffeeba",color:"#856404"},
+  "Préventive":{bg:"#cce5ff",color:"#004085"}, "Corrective":{bg:"#f8d7da",color:"#721c24"},
+  "Électrique":{bg:"#d4edda",color:"#155724"}, "Diesel":{bg:"#fff3cd",color:"#856404"},
+  "GPL":{bg:"#cce5ff",color:"#004085"}, "Hybride":{bg:"#e2e3e5",color:"#383d41"},
+};
+
+/* ICONS */
+const Ic = ({ n, s=16 }) => {
+  const P = {
+    home:"M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z||M9 22V12h6v10",
+    fork:"M2 20h20||M6 20V8l6-5 6 5v12||M10 20v-5h4v5",
+    users:"M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2||M9 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0",
+    file:"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z||M14 2v6h6||M16 13H8||M16 17H8",
+    card:"M2 5h20a2 2 0 0 1 0 4v10a2 2 0 0 1 0-4H2a2 2 0 0 1 0 4V9a2 2 0 0 1 0-4z||M2 10h20",
+    wrench:"M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z",
+    shield:"M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
+    plus:"M12 5v14||M5 12h14",
+    search:"M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z||M21 21l-4.35-4.35",
+    edit:"M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7||M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z",
+    trash:"M3 6h18||M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6||M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
+    x:"M18 6L6 18||M6 6l12 12",
+    check:"M20 6L9 17l-5-5",
+    bell:"M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9||M13.73 21a2 2 0 0 1-3.46 0",
+    logout:"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4||M16 17l5-5-5-5||M21 12H9",
+    alert:"M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z||M12 9v4||M12 17h.01",
+    down:"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4||M7 10l5 5 5-5||M12 15V3",
+    euro:"M4 10h12||M4 14h12||M19 6a7 7 0 1 0 0 12",
+    cal:"M3 4h18a2 2 0 0 1 0 4v14a2 2 0 0 1 0-4H3a2 2 0 0 1 0 4V8a2 2 0 0 1 0-4z||M16 2v4||M8 2v4||M3 10h18",
+  };
+  const paths = (P[n]||"").split("||");
+  return (
+    <svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{flexShrink:0,display:"block"}}>
+      {paths.map((d,i)=><path key={i} d={d}/>)}
+    </svg>
+  );
+};
+
+const Badge = ({ v }) => {
+  const c = STATUS_CFG[v]||{bg:"#e2e3e5",color:"#383d41"};
+  return <span style={{display:"inline-flex",alignItems:"center",padding:"2px 8px",borderRadius:10,fontSize:11,fontWeight:600,background:c.bg,color:c.color,whiteSpace:"nowrap"}}>{v}</span>;
+};
+
+const Modal = ({ title, onClose, children, w="600px" }) => (
+  <div className="modal-overlay" onClick={e=>e.target===e.currentTarget&&onClose()}>
+    <div className="modal-box" style={{maxWidth:w}}>
+      <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"18px 24px",borderBottom:"1px solid #e5e7ea"}}>
+        <h3 style={{fontSize:15,fontWeight:700,color:"#1d2d3e"}}>{title}</h3>
+        <button onClick={onClose} className="btn-ghost" style={{padding:"4px 8px",border:"none"}}><Ic n="x" s={15}/></button>
+      </div>
+      <div style={{padding:"24px"}}>{children}</div>
+    </div>
+  </div>
+);
+
+const FG = ({children,cols=2})=>(
+  <div style={{display:"grid",gridTemplateColumns:`repeat(${cols},1fr)`,gap:14}}>{children}</div>
+);
+
+const FL = ({label,required,col=1,children})=>(
+  <div style={{gridColumn:`span ${col}`,display:"flex",flexDirection:"column",gap:5}}>
+    {label&&<label style={{fontSize:11,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.05em"}}>{label}{required&&<span style={{color:"#e8590c",marginLeft:2}}>*</span>}</label>}
+    {children}
+  </div>
+);
+
+const FI=({label,value,onChange,type="text",required,col,placeholder=""})=>(
+  <FL label={label} required={required} col={col}>
+    <input type={type} value={value||""} onChange={e=>onChange(e.target.value)} placeholder={placeholder} className="input-field"/>
+  </FL>
+);
+
+const FS=({label,value,onChange,options,required,col})=>(
+  <FL label={label} required={required} col={col}>
+    <select value={value||""} onChange={e=>onChange(e.target.value)} className="input-field">
+      <option value="">Sélectionner…</option>
+      {options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+    </select>
+  </FL>
+);
+
+const FA=({onCancel,onSave,saveLabel="Enregistrer"})=>(
+  <div style={{display:"flex",justifyContent:"flex-end",gap:10,marginTop:22,paddingTop:16,borderTop:"1px solid #e5e7ea"}}>
+    <button className="btn-ghost" onClick={onCancel}>Annuler</button>
+    <button className="btn-primary" onClick={onSave}><Ic n="check" s={13}/>{saveLabel}</button>
+  </div>
+);
+
+const Empty=({icon,title,sub,onAction,actionLabel})=>(
+  <div style={{textAlign:"center",padding:"52px 20px"}}>
+    <div style={{width:52,height:52,borderRadius:12,background:"#f5f6f7",border:"1px solid #e5e7ea",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 14px",color:"#bbb"}}><Ic n={icon} s={22}/></div>
+    <p style={{fontSize:14,fontWeight:600,color:"#1d2d3e",marginBottom:6}}>{title}</p>
+    <p style={{fontSize:12,color:"#6c757d",marginBottom:onAction?18:0}}>{sub}</p>
+    {onAction&&<button className="btn-primary" onClick={onAction}><Ic n="plus" s={13}/>{actionLabel}</button>}
+  </div>
+);
+
+const SH=({title,sub,onAction,actionLabel,actionIcon="plus"})=>(
+  <div style={{display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:20}}>
+    <div>
+      <h2 style={{fontSize:19,fontWeight:700,color:"#1d2d3e",lineHeight:1.2}}>{title}</h2>
+      {sub&&<p style={{fontSize:12,color:"#6c757d",marginTop:4}}>{sub}</p>}
+    </div>
+    {onAction&&<button className="btn-primary" onClick={onAction}><Ic n={actionIcon} s={13}/>{actionLabel}</button>}
+  </div>
+);
+
+/* ---- DASHBOARD ---- */
+const Dashboard = ({data})=>{
+  const total=data.equipments.length;
+  const loue=data.equipments.filter(e=>e.etat==="Loué").length;
+  const dispo=data.equipments.filter(e=>e.etat==="Disponible").length;
+  const maint=data.equipments.filter(e=>e.etat==="Maintenance"||e.etat==="Hors service").length;
+  const tauxOccup=total?Math.round((loue/total)*100):0;
+  const ca=data.invoices.reduce((s,i)=>s+i.montantTTC,0);
+  const impaye=data.invoices.filter(i=>i.statut==="En attente").reduce((s,i)=>s+i.montantTTC,0);
+  const actifs=data.contracts.filter(c=>c.etat==="En cours").length;
+
+  const kpis=[
+    {label:"Taux d'occupation",value:`${tauxOccup}%`,sub:`${loue} loués / ${total} engins`,col:"#e8590c",icon:"fork",bg:"#fff1eb"},
+    {label:"Chiffre d'affaires",value:`${ca.toLocaleString("fr")} €`,sub:"Total facturé",col:"#0070f3",icon:"euro",bg:"#eff6ff"},
+    {label:"Contrats actifs",value:actifs,sub:`${data.contracts.length} au total`,col:"#16a34a",icon:"file",bg:"#f0fdf4"},
+    {label:"Impayés",value:`${impaye.toLocaleString("fr")} €`,sub:`${data.invoices.filter(i=>i.statut==="En attente").length} facture(s)`,col:"#d97706",icon:"alert",bg:"#fffbeb"},
+  ];
+
+  const alerts=[
+    ...data.equipments.filter(e=>e.etat==="Maintenance"||e.etat==="Hors service").map(e=>({type:"warn",msg:`${e.ref} ${e.marque} ${e.modele} — ${e.etat}`})),
+    ...data.invoices.filter(i=>i.statut==="En attente").map(i=>({type:"danger",msg:`Facture ${i.num} en attente`})),
+  ];
+
+  return (
+    <div className="fade-up">
+      <div style={{marginBottom:22}}>
+        <h2 style={{fontSize:19,fontWeight:700,color:"#1d2d3e"}}>Tableau de bord</h2>
+        <p style={{fontSize:12,color:"#6c757d",marginTop:3}}>Vue d'ensemble de votre activité</p>
+      </div>
+      {/* KPIs */}
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:14,marginBottom:20}}>
+        {kpis.map((k,i)=>(
+          <div key={i} className="card" style={{padding:"18px 20px",borderTop:`3px solid ${k.col}`}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+              <div>
+                <p style={{fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:8}}>{k.label}</p>
+                <p style={{fontSize:24,fontWeight:700,color:"#1d2d3e",lineHeight:1}}>{k.value}</p>
+                <p style={{fontSize:11,color:"#6c757d",marginTop:6}}>{k.sub}</p>
+              </div>
+              <div style={{width:38,height:38,borderRadius:8,background:k.bg,display:"flex",alignItems:"center",justifyContent:"center",color:k.col}}>
+                <Ic n={k.icon} s={18}/>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:20}}>
+        {/* Parc */}
+        <div className="card" style={{padding:20}}>
+          <p style={{fontSize:13,fontWeight:700,color:"#1d2d3e",marginBottom:16,display:"flex",alignItems:"center",gap:8}}><Ic n="fork" s={13}/>État du parc</p>
+          {total===0?<p style={{fontSize:12,color:"#aaa",textAlign:"center",padding:"20px 0"}}>Aucun engin enregistré</p>:
+          [["Disponible",dispo,"#16a34a"],["Loué",loue,"#0070f3"],["Maintenance / H.S.",maint,"#d97706"]].map(([label,count,color])=>(
+            <div key={label} style={{marginBottom:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12,marginBottom:5,color:"#445"}}>
+                <span>{label}</span><span style={{fontWeight:600}}>{count}</span>
+              </div>
+              <div style={{height:5,background:"#f0f1f2",borderRadius:3}}>
+                <div style={{height:5,background:color,borderRadius:3,width:`${total?(count/total)*100:0}%`,transition:"width 0.5s"}}/>
+              </div>
+            </div>
+          ))}
+        </div>
+        {/* Alertes */}
+        <div className="card" style={{padding:20}}>
+          <p style={{fontSize:13,fontWeight:700,color:"#1d2d3e",marginBottom:14,display:"flex",alignItems:"center",gap:8}}><Ic n="bell" s={13}/>Alertes</p>
+          {alerts.length===0?(
+            <div style={{textAlign:"center",padding:"14px 0"}}>
+              <div style={{width:32,height:32,borderRadius:8,background:"#d4edda",display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 8px",color:"#155724"}}><Ic n="check" s={15}/></div>
+              <p style={{fontSize:12,color:"#155724",fontWeight:500}}>Aucune alerte</p>
+            </div>
+          ):alerts.slice(0,6).map((a,i)=>(
+            <div key={i} style={{display:"flex",alignItems:"flex-start",gap:8,padding:"8px 10px",borderRadius:6,background:a.type==="danger"?"#fef2f2":"#fffbeb",marginBottom:8}}>
+              <div style={{color:a.type==="danger"?"#dc2626":"#d97706",marginTop:1}}><Ic n="alert" s={12}/></div>
+              <span style={{fontSize:12,color:a.type==="danger"?"#dc2626":"#92400e"}}>{a.msg}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      {/* Derniers contrats */}
+      <div className="card" style={{overflow:"hidden"}}>
+        <div style={{padding:"14px 20px",borderBottom:"1px solid #e5e7ea"}}>
+          <p style={{fontSize:13,fontWeight:700,color:"#1d2d3e"}}>Derniers contrats</p>
+        </div>
+        {data.contracts.length===0?<p style={{fontSize:12,color:"#aaa",textAlign:"center",padding:"28px 0"}}>Aucun contrat</p>:(
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+            <thead><tr style={{background:"#fafbfc",borderBottom:"1px solid #e5e7ea"}}>
+              {["N° Contrat","Client","Engin","Période","TTC","État"].map(h=>(
+                <th key={h} style={{padding:"9px 16px",textAlign:"left",fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.05em"}}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>{data.contracts.slice(0,5).map(c=>{
+              const cl=data.clients.find(x=>x.id===c.clientId);
+              const eq=data.equipments.find(x=>x.id===c.equipmentId);
+              const ttc=c.tarifApplique*(1+c.tva/100)*(1-c.remise/100);
+              return (
+                <tr key={c.id} className="trow" style={{borderBottom:"1px solid #f0f1f2"}}>
+                  <td style={{padding:"11px 16px",fontFamily:"monospace",fontSize:11,color:"#e8590c",fontWeight:700}}>{c.num}</td>
+                  <td style={{padding:"11px 16px",fontWeight:500}}>{cl?.raisonSociale||"—"}</td>
+                  <td style={{padding:"11px 16px",color:"#556"}}>{eq?`${eq.ref} ${eq.modele}`:"—"}</td>
+                  <td style={{padding:"11px 16px",color:"#6c757d",fontSize:11}}>{c.dateDebut} → {c.dateFin}</td>
+                  <td style={{padding:"11px 16px",fontWeight:700}}>{ttc.toLocaleString("fr",{maximumFractionDigits:0})} €</td>
+                  <td style={{padding:"11px 16px"}}><Badge v={c.etat}/></td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+};
+
+/* ---- EQUIPMENT ---- */
+const EquipmentModule=({data,setData,canCreate,canEdit,canDelete})=>{
+  const [search,setSearch]=useState("");
+  const [fe,setFe]=useState("");
+  const [modal,setModal]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [form,setForm]=useState({});
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+  const CATS=["Chariot élévateur","Transpalette","Nacelle","Gerbeur","Chariot à mât rétractable"];
+  const ETATS=["Disponible","Loué","Maintenance","Hors service"];
+  const ENRG=["Électrique","Diesel","GPL","Hybride"];
+  const filtered=data.equipments.filter(e=>(!search||`${e.ref} ${e.marque} ${e.modele}`.toLowerCase().includes(search.toLowerCase()))&&(!fe||e.etat===fe));
+  const openNew=()=>{setEditing(null);setForm({etat:"Disponible",categorie:"Chariot élévateur",energie:"Électrique"});setModal(true);};
+  const openEdit=eq=>{setEditing(eq.id);setForm({...eq});setModal(true);};
+  const del=id=>{if(confirm("Supprimer ?"))setData(d=>({...d,equipments:d.equipments.filter(e=>e.id!==id)}));};
+  const save=()=>{
+    if(editing)setData(d=>({...d,equipments:d.equipments.map(e=>e.id===editing?{...form,id:editing}:e)}));
+    else{const id=Math.max(0,...data.equipments.map(e=>e.id))+1;setData(d=>({...d,equipments:[...d.equipments,{...form,id,ref:`EQ-${String(id).padStart(3,"0")}`,heures:0}]}));}
+    setModal(false);
+  };
+  return (
+    <div className="fade-up">
+      <SH title="Parc matériel" sub={`${data.equipments.length} engins`} onAction={canCreate?openNew:null} actionLabel="Ajouter un engin"/>
+      <div style={{display:"flex",gap:10,marginBottom:16,flexWrap:"wrap"}}>
+        <div style={{position:"relative",flex:1,minWidth:200}}>
+          <span style={{position:"absolute",left:10,top:"50%",transform:"translateY(-50%)",color:"#aaa",pointerEvents:"none"}}><Ic n="search" s={13}/></span>
+          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher…" className="input-field" style={{paddingLeft:32}}/>
+        </div>
+        <select value={fe} onChange={e=>setFe(e.target.value)} className="input-field" style={{width:"auto"}}>
+          <option value="">Tous les états</option>{ETATS.map(s=><option key={s}>{s}</option>)}
+        </select>
+      </div>
+      {filtered.length===0?<div className="card"><Empty icon="fork" title="Aucun engin" sub="Ajoutez votre premier engin au parc." onAction={canCreate?openNew:null} actionLabel="Ajouter un engin"/></div>:(
+        <div className="card" style={{overflow:"hidden"}}>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+            <thead><tr style={{background:"#fafbfc",borderBottom:"1px solid #e5e7ea"}}>
+              {["Réf.","Désignation","Catégorie","Énergie","Capacité","Jour","Semaine","Mois","État",""].map(h=>(
+                <th key={h} style={{padding:"9px 14px",textAlign:"left",fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.04em",whiteSpace:"nowrap"}}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>{filtered.map(eq=>(
+              <tr key={eq.id} className="trow" style={{borderBottom:"1px solid #f0f1f2"}}>
+                <td style={{padding:"10px 14px",fontFamily:"monospace",fontSize:11,color:"#e8590c",fontWeight:700}}>{eq.ref}</td>
+                <td style={{padding:"10px 14px"}}><div style={{fontWeight:600,color:"#1d2d3e"}}>{eq.marque} {eq.modele}</div><div style={{fontSize:10,color:"#aaa"}}>S/N: {eq.serie} · {eq.annee}</div></td>
+                <td style={{padding:"10px 14px",color:"#445"}}>{eq.categorie}</td>
+                <td style={{padding:"10px 14px"}}><Badge v={eq.energie||"—"}/></td>
+                <td style={{padding:"10px 14px",color:"#445"}}>{eq.capacite}</td>
+                <td style={{padding:"10px 14px",fontWeight:600}}>{eq.prixJour||0} €</td>
+                <td style={{padding:"10px 14px",fontWeight:600}}>{eq.prixSemaine||0} €</td>
+                <td style={{padding:"10px 14px",fontWeight:600}}>{eq.prixMois||0} €</td>
+                <td style={{padding:"10px 14px"}}><Badge v={eq.etat}/></td>
+                <td style={{padding:"10px 14px"}}>
+                  <div style={{display:"flex",gap:4}}>
+                    {canEdit&&<button className="btn-ghost" style={{padding:"3px 8px"}} onClick={()=>openEdit(eq)}><Ic n="edit" s={12}/></button>}
+                    {canDelete&&<button className="btn-ghost" style={{padding:"3px 8px",color:"#dc2626",borderColor:"#fca5a5"}} onClick={()=>del(eq.id)}><Ic n="trash" s={12}/></button>}
+                  </div>
+                </td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {modal&&(
+        <Modal title={editing?"Modifier l'engin":"Nouvel engin"} onClose={()=>setModal(false)}>
+          <FG>
+            <FI label="Marque" value={form.marque} onChange={f("marque")} required/><FI label="Modèle" value={form.modele} onChange={f("modele")} required/>
+            <FI label="N° de série" value={form.serie} onChange={f("serie")}/><FI label="Année" value={form.annee} onChange={f("annee")} type="number"/>
+            <FS label="Catégorie" value={form.categorie} onChange={f("categorie")} required options={CATS.map(c=>({value:c,label:c}))}/>
+            <FS label="Énergie" value={form.energie} onChange={f("energie")} options={ENRG.map(c=>({value:c,label:c}))}/>
+            <FI label="Capacité" value={form.capacite} onChange={f("capacite")}/><FS label="État" value={form.etat} onChange={f("etat")} required options={ETATS.map(s=>({value:s,label:s}))}/>
+            <FI label="Prix/Jour (€)" value={form.prixJour} onChange={f("prixJour")} type="number"/><FI label="Prix/Semaine (€)" value={form.prixSemaine} onChange={f("prixSemaine")} type="number"/>
+            <FI label="Prix/Mois (€)" value={form.prixMois} onChange={f("prixMois")} type="number"/><FI label="Coût acquisition (€)" value={form.coutAcquisition} onChange={f("coutAcquisition")} type="number"/>
+          </FG>
+          <FA onCancel={()=>setModal(false)} onSave={save}/>
+        </Modal>
+      )}
+    </div>
+  );
+};
+
+/* ---- CLIENTS ---- */
+const ClientsModule=({data,setData,canCreate,canEdit,canDelete})=>{
+  const [search,setSearch]=useState("");
+  const [modal,setModal]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [form,setForm]=useState({});
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+  const filtered=data.clients.filter(c=>!search||`${c.raisonSociale} ${c.contact} ${c.email}`.toLowerCase().includes(search.toLowerCase()));
+  const openNew=()=>{setEditing(null);setForm({type:"Entreprise",conditionsPaiement:30});setModal(true);};
+  const openEdit=c=>{setEditing(c.id);setForm({...c});setModal(true);};
+  const del=id=>{if(confirm("Supprimer ?"))setData(d=>({...d,clients:d.clients.filter(c=>c.id!==id)}));};
+  const save=()=>{
+    if(editing)setData(d=>({...d,clients:d.clients.map(c=>c.id===editing?{...form,id:editing}:c)}));
+    else{const id=Math.max(0,...data.clients.map(c=>c.id))+1;setData(d=>({...d,clients:[...d.clients,{...form,id,createdAt:new Date().toISOString().split("T")[0]}]}));}
+    setModal(false);
+  };
+  return (
+    <div className="fade-up">
+      <SH title="Clients" sub={`${data.clients.length} clients`} onAction={canCreate?openNew:null} actionLabel="Nouveau client"/>
+      <div style={{position:"relative",marginBottom:16,maxWidth:320}}>
+        <span style={{position:"absolute",left:10,top:"50%",transform:"translateY(-50%)",color:"#aaa",pointerEvents:"none"}}><Ic n="search" s={13}/></span>
+        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Rechercher un client…" className="input-field" style={{paddingLeft:32}}/>
+      </div>
+      {filtered.length===0?<div className="card"><Empty icon="users" title="Aucun client" sub="Ajoutez votre premier client." onAction={canCreate?openNew:null} actionLabel="Nouveau client"/></div>:(
+        <div className="card" style={{overflow:"hidden"}}>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+            <thead><tr style={{background:"#fafbfc",borderBottom:"1px solid #e5e7ea"}}>
+              {["Client","SIRET","Contact","Tél / Email","Plafond","Délai",""].map(h=>(
+                <th key={h} style={{padding:"9px 16px",textAlign:"left",fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.04em"}}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>{filtered.map(c=>{
+              const nb=data.contracts.filter(ct=>ct.clientId===c.id).length;
+              return (
+                <tr key={c.id} className="trow" style={{borderBottom:"1px solid #f0f1f2"}}>
+                  <td style={{padding:"11px 16px"}}><div style={{fontWeight:600,color:"#1d2d3e"}}>{c.raisonSociale}</div><div style={{fontSize:10,color:"#aaa"}}>{c.type} · {nb} contrat(s)</div></td>
+                  <td style={{padding:"11px 16px",fontFamily:"monospace",fontSize:10,color:"#6c757d"}}>{c.siret||"—"}</td>
+                  <td style={{padding:"11px 16px"}}>{c.contact}</td>
+                  <td style={{padding:"11px 16px",color:"#445"}}><div>{c.tel}</div><div style={{fontSize:10,color:"#aaa"}}>{c.email}</div></td>
+                  <td style={{padding:"11px 16px",fontWeight:600}}>{(c.plafondCredit||0).toLocaleString("fr")} €</td>
+                  <td style={{padding:"11px 16px",color:"#445"}}>{c.conditionsPaiement}j</td>
+                  <td style={{padding:"11px 16px"}}>
+                    <div style={{display:"flex",gap:4}}>
+                      {canEdit&&<button className="btn-ghost" style={{padding:"3px 8px"}} onClick={()=>openEdit(c)}><Ic n="edit" s={12}/></button>}
+                      {canDelete&&<button className="btn-ghost" style={{padding:"3px 8px",color:"#dc2626",borderColor:"#fca5a5"}} onClick={()=>del(c.id)}><Ic n="trash" s={12}/></button>}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      )}
+      {modal&&(
+        <Modal title={editing?"Modifier le client":"Nouveau client"} onClose={()=>setModal(false)} w="640px">
+          <FG>
+            <FS label="Type" value={form.type} onChange={f("type")} required options={["Entreprise","Particulier"].map(t=>({value:t,label:t}))}/>
+            <FI label="Raison sociale / Nom" value={form.raisonSociale} onChange={f("raisonSociale")} required/>
+            <FI label="SIRET" value={form.siret} onChange={f("siret")}/><FI label="Contact principal" value={form.contact} onChange={f("contact")}/>
+            <FI label="Téléphone" value={form.tel} onChange={f("tel")}/><FI label="Email" value={form.email} onChange={f("email")} type="email"/>
+            <FI label="Adresse facturation" value={form.adresseFacturation} onChange={f("adresseFacturation")} col={2}/>
+            <FI label="Adresse chantier" value={form.adresseChantier} onChange={f("adresseChantier")} col={2}/>
+            <FI label="Plafond crédit (€)" value={form.plafondCredit} onChange={f("plafondCredit")} type="number"/>
+            <FI label="Conditions paiement (jours)" value={form.conditionsPaiement} onChange={f("conditionsPaiement")} type="number"/>
+          </FG>
+          <FA onCancel={()=>setModal(false)} onSave={save}/>
+        </Modal>
+      )}
+    </div>
+  );
+};
+
+/* ---- CONTRACTS ---- */
+const ContractsModule=({data,setData,canCreate,canEdit})=>{
+  const [fe,setFe]=useState("");
+  const [modal,setModal]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [form,setForm]=useState({});
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+  const ETATS=["Brouillon","Confirmé","En cours","Terminé","Annulé","En litige"];
+  const calcP=(eq,d1,d2)=>{
+    if(!eq||!d1||!d2)return 0;
+    const days=Math.max(1,Math.round((new Date(d2)-new Date(d1))/86400000));
+    if(days>=28)return(eq.prixMois||0)*Math.ceil(days/30);
+    if(days>=7)return(eq.prixSemaine||0)*Math.ceil(days/7);
+    return(eq.prixJour||0)*days;
+  };
+  const filtered=data.contracts.filter(c=>!fe||c.etat===fe);
+  const openNew=()=>{setEditing(null);setForm({etat:"Brouillon",tva:20,remise:0,assurance:false,transport:false,caution:0});setModal(true);};
+  const openEdit=c=>{setEditing(c.id);setForm({...c});setModal(true);};
+  const save=()=>{
+    const eq=data.equipments.find(e=>e.id===Number(form.equipmentId));
+    const ta=calcP(eq,form.dateDebut,form.dateFin);
+    if(editing)setData(d=>({...d,contracts:d.contracts.map(c=>c.id===editing?{...form,id:editing,tarifApplique:ta,clientId:Number(form.clientId),equipmentId:Number(form.equipmentId)}:c)}));
+    else{const id=Math.max(0,...data.contracts.map(c=>c.id))+1;setData(d=>({...d,contracts:[...d.contracts,{...form,id,num:`LOC-${new Date().getFullYear()}-${String(id).padStart(3,"0")}`,tarifApplique:ta,clientId:Number(form.clientId),equipmentId:Number(form.equipmentId)}]}));}
+    setModal(false);
+  };
+  const eqF=data.equipments.find(e=>e.id===Number(form.equipmentId));
+  const pe=calcP(eqF,form.dateDebut,form.dateFin);
+  const te=pe*(1+(Number(form.tva)||20)/100)*(1-(Number(form.remise)||0)/100);
+  return (
+    <div className="fade-up">
+      <SH title="Contrats de location" sub={`${data.contracts.length} contrats`} onAction={canCreate?openNew:null} actionLabel="Nouveau contrat"/>
+      <div style={{marginBottom:16}}>
+        <select value={fe} onChange={e=>setFe(e.target.value)} className="input-field" style={{width:"auto"}}>
+          <option value="">Tous les états</option>{ETATS.map(s=><option key={s}>{s}</option>)}
+        </select>
+      </div>
+      {filtered.length===0?<div className="card"><Empty icon="file" title="Aucun contrat" sub="Créez votre premier contrat." onAction={canCreate?openNew:null} actionLabel="Nouveau contrat"/></div>:(
+        <div className="card" style={{overflow:"hidden"}}>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+            <thead><tr style={{background:"#fafbfc",borderBottom:"1px solid #e5e7ea"}}>
+              {["Contrat","Client","Engin","Période","HT","TTC","Caution","État",""].map(h=>(
+                <th key={h} style={{padding:"9px 14px",textAlign:"left",fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.04em",whiteSpace:"nowrap"}}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>{filtered.map(c=>{
+              const cl=data.clients.find(x=>x.id===c.clientId);
+              const eq=data.equipments.find(x=>x.id===c.equipmentId);
+              const ttc=c.tarifApplique*(1+c.tva/100)*(1-c.remise/100);
+              const days=Math.max(1,Math.round((new Date(c.dateFin)-new Date(c.dateDebut))/86400000));
+              return (
+                <tr key={c.id} className="trow" style={{borderBottom:"1px solid #f0f1f2"}}>
+                  <td style={{padding:"10px 14px",fontFamily:"monospace",fontSize:11,color:"#e8590c",fontWeight:700}}>{c.num}</td>
+                  <td style={{padding:"10px 14px",fontWeight:500}}>{cl?.raisonSociale||"—"}</td>
+                  <td style={{padding:"10px 14px",color:"#556"}}>{eq?`${eq.ref} ${eq.modele}`:"—"}</td>
+                  <td style={{padding:"10px 14px",color:"#6c757d",fontSize:11}}>{c.dateDebut}<br/>{c.dateFin}<br/><span style={{color:"#aaa"}}>{days}j</span></td>
+                  <td style={{padding:"10px 14px",fontWeight:600}}>{(c.tarifApplique||0).toLocaleString("fr")} €</td>
+                  <td style={{padding:"10px 14px",fontWeight:700}}>{ttc.toLocaleString("fr",{maximumFractionDigits:0})} €</td>
+                  <td style={{padding:"10px 14px",color:"#445"}}>{(c.caution||0).toLocaleString("fr")} €</td>
+                  <td style={{padding:"10px 14px"}}><Badge v={c.etat}/></td>
+                  <td style={{padding:"10px 14px"}}>{canEdit&&<button className="btn-ghost" style={{padding:"3px 8px"}} onClick={()=>openEdit(c)}><Ic n="edit" s={12}/></button>}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      )}
+      {modal&&(
+        <Modal title={editing?"Modifier":"Nouveau contrat"} onClose={()=>setModal(false)} w="640px">
+          <FG>
+            <FS label="Client" value={form.clientId} onChange={v=>setForm(p=>({...p,clientId:Number(v)}))} required options={data.clients.map(c=>({value:c.id,label:c.raisonSociale}))}/>
+            <FS label="Équipement" value={form.equipmentId} onChange={v=>{const eq=data.equipments.find(e=>e.id===Number(v));setForm(p=>({...p,equipmentId:Number(v),caution:eq?Math.round((eq.prixMois||0)*2):0}));}} required
+              options={data.equipments.filter(e=>e.etat==="Disponible"||e.id===form.equipmentId).map(e=>({value:e.id,label:`${e.ref} — ${e.marque} ${e.modele}`}))}/>
+            <FI label="Date début" value={form.dateDebut} onChange={f("dateDebut")} type="date" required/>
+            <FI label="Date fin" value={form.dateFin} onChange={f("dateFin")} type="date" required/>
+            <FI label="Lieu d'utilisation" value={form.lieuUtilisation} onChange={f("lieuUtilisation")} col={2}/>
+            <FI label="Caution (€)" value={form.caution} onChange={f("caution")} type="number"/>
+            <FI label="Remise (%)" value={form.remise} onChange={f("remise")} type="number"/>
+            <FS label="État" value={form.etat} onChange={f("etat")} options={ETATS.map(s=>({value:s,label:s}))}/>
+            <FL label="Options">
+              <div style={{display:"flex",gap:20,alignItems:"center",height:38}}>
+                <label style={{display:"flex",alignItems:"center",gap:6,fontSize:13,cursor:"pointer",color:"#445"}}><input type="checkbox" checked={!!form.assurance} onChange={e=>setForm(p=>({...p,assurance:e.target.checked}))} style={{accentColor:"#e8590c"}}/>Assurance</label>
+                <label style={{display:"flex",alignItems:"center",gap:6,fontSize:13,cursor:"pointer",color:"#445"}}><input type="checkbox" checked={!!form.transport} onChange={e=>setForm(p=>({...p,transport:e.target.checked}))} style={{accentColor:"#e8590c"}}/>Transport</label>
+              </div>
+            </FL>
+          </FG>
+          {eqF&&form.dateDebut&&form.dateFin&&(
+            <div style={{marginTop:14,padding:"11px 16px",background:"#fff8f4",border:"1px solid #fcd5b5",borderRadius:6,fontSize:12,display:"flex",gap:20}}>
+              <span><strong>{pe.toLocaleString("fr")} € HT</strong><span style={{color:"#aaa",margin:"0 8px"}}>→</span><strong style={{color:"#e8590c"}}>{te.toFixed(0)} € TTC</strong></span>
+              {form.remise>0&&<span style={{color:"#16a34a"}}>Remise -{form.remise}%</span>}
+            </div>
+          )}
+          <FA onCancel={()=>setModal(false)} onSave={save}/>
+        </Modal>
+      )}
+    </div>
+  );
+};
+
+/* ---- INVOICES ---- */
+const InvoicesModule=({data,setData,canCreate,canEdit})=>{
+  const [fs,setFs]=useState("");
+  const filtered=data.invoices.filter(i=>!fs||i.statut===fs);
+  const paye=filtered.filter(i=>i.statut==="Payé").reduce((s,i)=>s+i.montantTTC,0);
+  const att=filtered.filter(i=>i.statut==="En attente").reduce((s,i)=>s+i.montantTTC,0);
+  const gen=()=>{
+    const sans=data.contracts.filter(c=>c.etat!=="Brouillon"&&!data.invoices.find(i=>i.contractId===c.id));
+    if(!sans.length){alert("Tous les contrats ont déjà une facture.");return;}
+    const news=sans.map((c,idx)=>{
+      const ht=c.tarifApplique*(1-(c.remise||0)/100);const tva=ht*(c.tva||20)/100;const id=Math.max(0,...data.invoices.map(i=>i.id))+1+idx;
+      return{id,num:`FAC-${new Date().getFullYear()}-${String(id).padStart(3,"0")}`,contractId:c.id,montantHT:ht,tva,montantTTC:ht+tva,statut:"En attente",dateEmission:new Date().toISOString().split("T")[0],dateEcheance:new Date(Date.now()+30*86400000).toISOString().split("T")[0],modePaiement:null};
+    });
+    setData(d=>({...d,invoices:[...d.invoices,...news]}));
+    alert(`${news.length} facture(s) générée(s) !`);
+  };
+  const markPaid=id=>setData(d=>({...d,invoices:d.invoices.map(i=>i.id===id?{...i,statut:"Payé",modePaiement:"Virement"}:i)}));
+  return (
+    <div className="fade-up">
+      <SH title="Facturation" sub={`${data.invoices.length} factures`} onAction={canCreate?gen:null} actionLabel="Générer les factures" actionIcon="down"/>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:14,marginBottom:18}}>
+        {[{label:"Encaissé",v:paye,col:"#16a34a",bg:"#f0fdf4"},{label:"En attente",v:att,col:"#d97706",bg:"#fffbeb"},{label:"Total",v:paye+att,col:"#0070f3",bg:"#eff6ff"}].map(k=>(
+          <div key={k.label} style={{background:k.bg,borderRadius:8,padding:"14px 18px",border:`1px solid ${k.col}30`}}>
+            <p style={{fontSize:10,fontWeight:600,color:k.col,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}>{k.label}</p>
+            <p style={{fontSize:20,fontWeight:700,color:"#1d2d3e"}}>{k.v.toLocaleString("fr")} €</p>
+          </div>
+        ))}
+      </div>
+      <div style={{marginBottom:14}}>
+        <select value={fs} onChange={e=>setFs(e.target.value)} className="input-field" style={{width:"auto"}}>
+          <option value="">Tous les statuts</option>{["Payé","En attente","Impayé","Partiel"].map(s=><option key={s}>{s}</option>)}
+        </select>
+      </div>
+      {filtered.length===0?<div className="card"><Empty icon="card" title="Aucune facture" sub="Générez des factures depuis vos contrats confirmés." onAction={canCreate?gen:null} actionLabel="Générer"/></div>:(
+        <div className="card" style={{overflow:"hidden"}}>
+          <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+            <thead><tr style={{background:"#fafbfc",borderBottom:"1px solid #e5e7ea"}}>
+              {["N° Facture","Contrat","Client","HT","TVA","TTC","Émission","Échéance","Statut",""].map(h=>(
+                <th key={h} style={{padding:"9px 14px",textAlign:"left",fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.04em",whiteSpace:"nowrap"}}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>{filtered.map(inv=>{
+              const ct=data.contracts.find(c=>c.id===inv.contractId);
+              const cl=data.clients.find(c=>c.id===ct?.clientId);
+              return (
+                <tr key={inv.id} className="trow" style={{borderBottom:"1px solid #f0f1f2"}}>
+                  <td style={{padding:"10px 14px",fontFamily:"monospace",fontSize:11,color:"#e8590c",fontWeight:700}}>{inv.num}</td>
+                  <td style={{padding:"10px 14px",fontFamily:"monospace",fontSize:10,color:"#6c757d"}}>{ct?.num}</td>
+                  <td style={{padding:"10px 14px",fontWeight:500}}>{cl?.raisonSociale||"—"}</td>
+                  <td style={{padding:"10px 14px"}}>{inv.montantHT.toLocaleString("fr",{maximumFractionDigits:2})} €</td>
+                  <td style={{padding:"10px 14px",color:"#6c757d"}}>{inv.tva.toLocaleString("fr",{maximumFractionDigits:2})} €</td>
+                  <td style={{padding:"10px 14px",fontWeight:700}}>{inv.montantTTC.toLocaleString("fr",{maximumFractionDigits:2})} €</td>
+                  <td style={{padding:"10px 14px",color:"#6c757d"}}>{inv.dateEmission}</td>
+                  <td style={{padding:"10px 14px",color:"#6c757d"}}>{inv.dateEcheance}</td>
+                  <td style={{padding:"10px 14px"}}><Badge v={inv.statut}/></td>
+                  <td style={{padding:"10px 14px"}}>
+                    {inv.statut!=="Payé"&&canEdit?<button className="btn-primary" style={{fontSize:11,padding:"4px 10px"}} onClick={()=>markPaid(inv.id)}><Ic n="check" s={11}/>Payé</button>:<span style={{fontSize:10,color:"#aaa"}}>{inv.modePaiement||""}</span>}
+                  </td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+};
+
+/* ---- MAINTENANCE ---- */
+const MaintenanceModule=({data,setData,canCreate,canEdit})=>{
+  const [modal,setModal]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [form,setForm]=useState({});
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+  const total=data.maintenances.reduce((s,m)=>s+(m.cout||0),0);
+  const openNew=()=>{setEditing(null);setForm({type:"Préventive",statut:"En cours"});setModal(true);};
+  const openEdit=m=>{setEditing(m.id);setForm({...m});setModal(true);};
+  const save=()=>{
+    if(editing)setData(d=>({...d,maintenances:d.maintenances.map(m=>m.id===editing?{...form,id:editing,equipmentId:Number(form.equipmentId)}:m)}));
+    else{const id=Math.max(0,...data.maintenances.map(m=>m.id))+1;setData(d=>{const u={...d,maintenances:[...d.maintenances,{...form,id,equipmentId:Number(form.equipmentId)}]};if(form.type==="Corrective")u.equipments=d.equipments.map(e=>e.id===Number(form.equipmentId)?{...e,etat:"Maintenance"}:e);return u;});}
+    setModal(false);
+  };
+  return (
+    <div className="fade-up">
+      <SH title="Maintenance" sub={`${data.maintenances.length} opérations · Coût: ${total.toLocaleString("fr")} €`} onAction={canCreate?openNew:null} actionLabel="Nouvelle intervention" actionIcon="wrench"/>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:14,marginBottom:18}}>
+        {[{label:"En cours",v:data.maintenances.filter(m=>m.statut==="En cours").length,col:"#d97706",bg:"#fffbeb"},{label:"Terminées",v:data.maintenances.filter(m=>m.statut==="Terminé").length,col:"#16a34a",bg:"#f0fdf4"},{label:"Coût total",v:`${total.toLocaleString("fr")} €`,col:"#e8590c",bg:"#fff8f4"}].map(k=>(
+          <div key={k.label} style={{background:k.bg,borderRadius:8,padding:"14px 18px",border:`1px solid ${k.col}30`}}>
+            <p style={{fontSize:10,fontWeight:600,color:k.col,textTransform:"uppercase",letterSpacing:"0.06em",marginBottom:6}}>{k.label}</p>
+            <p style={{fontSize:20,fontWeight:700,color:"#1d2d3e"}}>{k.v}</p>
+          </div>
+        ))}
+      </div>
+      {data.maintenances.length===0?<div className="card"><Empty icon="wrench" title="Aucune intervention" sub="Enregistrez vos opérations de maintenance." onAction={canCreate?openNew:null} actionLabel="Nouvelle intervention"/></div>:(
+        <div style={{display:"flex",flexDirection:"column",gap:10}}>
+          {data.maintenances.map(m=>{
+            const eq=data.equipments.find(e=>e.id===m.equipmentId);
+            const isCorr=m.type==="Corrective";
+            return (
+              <div key={m.id} className="card" style={{padding:"14px 20px",display:"flex",alignItems:"center",gap:14}}>
+                <div style={{width:40,height:40,borderRadius:8,background:isCorr?"#fef2f2":"#eff6ff",display:"flex",alignItems:"center",justifyContent:"center",color:isCorr?"#dc2626":"#0070f3",flexShrink:0}}><Ic n="wrench" s={18}/></div>
+                <div style={{flex:1}}>
+                  <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:4}}>
+                    <Badge v={m.type}/><Badge v={m.statut}/>
+                    {eq&&<span style={{fontSize:11,color:"#6c757d"}}>{eq.ref} — {eq.marque} {eq.modele}</span>}
+                  </div>
+                  <p style={{fontSize:13,fontWeight:500,color:"#1d2d3e"}}>{m.description}</p>
+                  <p style={{fontSize:11,color:"#aaa",marginTop:3}}>{m.technicien} · {m.dateDebut}{m.dateFin?` → ${m.dateFin}`:" (en cours)"}</p>
+                </div>
+                <div style={{textAlign:"right",flexShrink:0}}>
+                  <p style={{fontSize:16,fontWeight:700,color:"#1d2d3e"}}>{(m.cout||0).toLocaleString("fr")} €</p>
+                  {canEdit&&<button className="btn-ghost" style={{marginTop:6,padding:"3px 8px",fontSize:11}} onClick={()=>openEdit(m)}><Ic n="edit" s={12}/>Modifier</button>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {modal&&(
+        <Modal title={editing?"Modifier":"Nouvelle intervention"} onClose={()=>setModal(false)}>
+          <FG>
+            <FS label="Équipement" value={form.equipmentId} onChange={f("equipmentId")} required options={data.equipments.map(e=>({value:e.id,label:`${e.ref} — ${e.marque} ${e.modele}`}))}/>
+            <FS label="Type" value={form.type} onChange={f("type")} options={["Préventive","Corrective"].map(t=>({value:t,label:t}))}/>
+            <FI label="Description" value={form.description} onChange={f("description")} col={2}/>
+            <FI label="Date début" value={form.dateDebut} onChange={f("dateDebut")} type="date"/>
+            <FI label="Date fin" value={form.dateFin} onChange={f("dateFin")} type="date"/>
+            <FI label="Coût (€)" value={form.cout} onChange={f("cout")} type="number"/>
+            <FI label="Technicien" value={form.technicien} onChange={f("technicien")}/>
+            <FS label="Statut" value={form.statut} onChange={f("statut")} options={["En cours","Terminé"].map(s=>({value:s,label:s}))}/>
+          </FG>
+          <FA onCancel={()=>setModal(false)} onSave={save}/>
+        </Modal>
+      )}
+    </div>
+  );
+};
+
+/* ---- USERS ---- */
+const UsersModule=({data,setData})=>{
+  const [modal,setModal]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [form,setForm]=useState({});
+  const f=k=>v=>setForm(p=>({...p,[k]:v}));
+  const ROLES=["admin","commercial","technicien","comptable"];
+  const openNew=()=>{setEditing(null);setForm({role:"commercial",active:true});setModal(true);};
+  const openEdit=u=>{setEditing(u.id);setForm({...u});setModal(true);};
+  const save=()=>{
+    if(editing)setData(d=>({...d,users:d.users.map(u=>u.id===editing?{...form,id:editing}:u)}));
+    else{const id=Math.max(0,...data.users.map(u=>u.id))+1;setData(d=>({...d,users:[...d.users,{...form,id}]}));}
+    setModal(false);
+  };
+  return (
+    <div className="fade-up">
+      <SH title="Utilisateurs & Rôles" sub={`${data.users.length} utilisateurs`} onAction={openNew} actionLabel="Nouvel utilisateur"/>
+      <div className="card" style={{padding:20,marginBottom:18}}>
+        <p style={{fontSize:12,fontWeight:700,color:"#1d2d3e",marginBottom:14}}>Matrice des permissions</p>
+        <table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}>
+          <thead><tr style={{borderBottom:"1px solid #e5e7ea"}}>
+            <th style={{textAlign:"left",padding:"7px 12px",fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.05em"}}>Rôle</th>
+            {["Lecture","Création","Modification","Suppression","Export"].map(p=><th key={p} style={{textAlign:"center",padding:"7px 12px",fontSize:10,fontWeight:600,color:"#6c757d",textTransform:"uppercase",letterSpacing:"0.05em"}}>{p}</th>)}
+          </tr></thead>
+          <tbody>{ROLES.map(role=>(
+            <tr key={role} className="trow" style={{borderBottom:"1px solid #f0f1f2"}}>
+              <td style={{padding:"9px 12px"}}><span style={{background:ROLE_COLORS[role]+"18",color:ROLE_COLORS[role],padding:"2px 10px",borderRadius:4,fontSize:11,fontWeight:600}}>{ROLE_LABELS[role]}</span></td>
+              {["read","create","edit","delete","export"].map(p=>(
+                <td key={p} style={{textAlign:"center",padding:"9px 12px"}}>
+                  {PERMISSIONS[role].includes(p)?<span style={{color:"#16a34a"}}><Ic n="check" s={14}/></span>:<span style={{color:"#e5e7ea"}}><Ic n="x" s={14}/></span>}
+                </td>
+              ))}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:12}}>
+        {data.users.map(u=>(
+          <div key={u.id} className="card" style={{padding:"14px 18px",display:"flex",alignItems:"center",gap:12}}>
+            <div style={{width:40,height:40,borderRadius:"50%",background:ROLE_COLORS[u.role]+"18",color:ROLE_COLORS[u.role],display:"flex",alignItems:"center",justifyContent:"center",fontSize:13,fontWeight:700,flexShrink:0}}>
+              {u.name.split(" ").map(n=>n[0]).join("").slice(0,2).toUpperCase()}
+            </div>
+            <div style={{flex:1}}>
+              <p style={{fontWeight:600,fontSize:13,color:"#1d2d3e"}}>{u.name}</p>
+              <p style={{fontSize:11,color:"#6c757d"}}>{u.email}</p>
+            </div>
+            <div style={{display:"flex",alignItems:"center",gap:8}}>
+              <span style={{background:ROLE_COLORS[u.role]+"18",color:ROLE_COLORS[u.role],padding:"2px 10px",borderRadius:4,fontSize:11,fontWeight:600}}>{ROLE_LABELS[u.role]}</span>
+              <button className="btn-ghost" style={{padding:"3px 8px"}} onClick={()=>openEdit(u)}><Ic n="edit" s={12}/></button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {modal&&(
+        <Modal title={editing?"Modifier":"Nouvel utilisateur"} onClose={()=>setModal(false)} w="440px">
+          <FG cols={1}>
+            <FI label="Nom complet" value={form.name} onChange={f("name")} required/>
+            <FI label="Email" value={form.email} onChange={f("email")} type="email" required/>
+            <FS label="Rôle" value={form.role} onChange={f("role")} required options={ROLES.map(r=>({value:r,label:ROLE_LABELS[r]}))}/>
+            <FL label="Statut">
+              <label style={{display:"flex",alignItems:"center",gap:8,fontSize:13,cursor:"pointer",color:"#445",marginTop:4}}>
+                <input type="checkbox" checked={!!form.active} onChange={e=>setForm(p=>({...p,active:e.target.checked}))} style={{accentColor:"#e8590c",width:14,height:14}}/>Compte actif
+              </label>
+            </FL>
+          </FG>
+          <FA onCancel={()=>setModal(false)} onSave={save}/>
+        </Modal>
+      )}
+    </div>
+  );
+};
+
+/* ---- LOGIN ---- */
+const Login=({onLogin})=>{
+  const [email,setEmail]=useState("admin@elh-locequip.fr");
+  const [pass,setPass]=useState("");
+  const [error,setError]=useState("");
+  const [loading,setLoading]=useState(false);
+  const submit=()=>{
+    if(!email.trim()){setError("Veuillez saisir votre email.");return;}
+    setLoading(true);setError("");
+    setTimeout(()=>{
+      const u=INITIAL_DATA.users.find(u=>u.email===email.trim().toLowerCase());
+      if(u)onLogin(u);else{setError("Aucun compte trouvé pour cet email.");setLoading(false);}
+    },600);
+  };
+  return (
+    <>
+      <style>{GLOBAL_CSS}</style>
+      <div style={{minHeight:"100vh",display:"flex",background:"#f5f6f7"}}>
+        {/* LEFT */}
+        <div style={{flex:1,background:"#1a2636",display:"flex",flexDirection:"column",justifyContent:"center",padding:"60px 72px",position:"relative",overflow:"hidden"}}>
+          <div style={{position:"absolute",top:-100,right:-100,width:350,height:350,borderRadius:"50%",background:"#e8590c",opacity:0.07}}/>
+          <div style={{position:"absolute",bottom:-80,left:-80,width:280,height:280,borderRadius:"50%",background:"#e8590c",opacity:0.05}}/>
+          <div style={{position:"absolute",top:"35%",right:"8%",width:140,height:140,borderRadius:"50%",border:"2px solid rgba(232,89,12,0.15)"}}/>
+          {/* Brand */}
+          <div style={{display:"flex",alignItems:"center",gap:14,marginBottom:64}}>
+            <div style={{width:50,height:50,background:"#e8590c",borderRadius:12,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 6px 20px rgba(232,89,12,0.35)"}}>
+              <Ic n="fork" s={26}/>
+            </div>
+            <div>
+              <p style={{color:"#fff",fontSize:21,fontWeight:800,letterSpacing:"-0.02em",lineHeight:1}}>ELH LOCEQUIP</p>
+              <p style={{color:"#e8590c",fontSize:10,fontWeight:600,letterSpacing:"0.14em",textTransform:"uppercase",marginTop:4}}>L'art de la manutention</p>
+            </div>
+          </div>
+          {/* Hero text */}
+          <div style={{position:"relative",zIndex:1}}>
+            <p style={{color:"rgba(255,255,255,0.4)",fontSize:11,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.12em",marginBottom:14}}>Plateforme ERP</p>
+            <h1 style={{color:"#fff",fontSize:34,fontWeight:800,lineHeight:1.2,marginBottom:18,letterSpacing:"-0.02em"}}>
+              Simplifiez votre<br/><span style={{color:"#e8590c"}}>activité de location</span>
+            </h1>
+            <p style={{color:"rgba(255,255,255,0.5)",fontSize:14,lineHeight:1.75,maxWidth:380}}>
+              Suivez l'état de vos machines et gérez vos relations clients depuis une seule plateforme.
+            </p>
+            <div style={{marginTop:44,display:"flex",flexDirection:"column",gap:14}}>
+              {[{i:"fork",l:"Gestion complète du parc matériel"},{i:"file",l:"Contrats & facturation automatisée"},{i:"wrench",l:"Suivi maintenance & interventions"},{i:"users",l:"CRM clients & historique"}].map(item=>(
+                <div key={item.l} style={{display:"flex",alignItems:"center",gap:12}}>
+                  <div style={{width:30,height:30,borderRadius:7,background:"rgba(232,89,12,0.18)",display:"flex",alignItems:"center",justifyContent:"center",color:"#e8590c"}}><Ic n={item.i} s={14}/></div>
+                  <span style={{color:"rgba(255,255,255,0.65)",fontSize:13,fontWeight:500}}>{item.l}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+        {/* RIGHT */}
+        <div style={{width:460,display:"flex",alignItems:"center",justifyContent:"center",padding:"40px",background:"#fff"}}>
+          <div style={{width:"100%",maxWidth:340}} className="fade-up">
+            <div style={{marginBottom:32}}>
+              <h2 style={{fontSize:22,fontWeight:800,color:"#1d2d3e",marginBottom:6}}>Connexion</h2>
+              <p style={{fontSize:13,color:"#6c757d"}}>Accédez à votre espace de gestion</p>
+            </div>
+            <div style={{display:"flex",flexDirection:"column",gap:14,marginBottom:20}}>
+              <FL label="Adresse email">
+                <input type="email" value={email} onChange={e=>{setEmail(e.target.value);setError("");}} className="input-field" placeholder="prenom@elh-locequip.fr" onKeyDown={e=>e.key==="Enter"&&submit()}/>
+              </FL>
+              <FL label="Mot de passe">
+                <input type="password" value={pass} onChange={e=>setPass(e.target.value)} className="input-field" placeholder="••••••••" onKeyDown={e=>e.key==="Enter"&&submit()}/>
+              </FL>
+            </div>
+            {error&&(
+              <div style={{display:"flex",alignItems:"center",gap:8,padding:"9px 13px",background:"#fef2f2",border:"1px solid #fca5a5",borderRadius:6,marginBottom:14}}>
+                <div style={{color:"#dc2626",flexShrink:0}}><Ic n="alert" s={13}/></div>
+                <p style={{fontSize:12,color:"#dc2626"}}>{error}</p>
+              </div>
+            )}
+            <button className="btn-primary" onClick={submit} disabled={loading} style={{width:"100%",justifyContent:"center",padding:"11px",fontSize:14}}>
+              {loading?"Connexion en cours…":"Se connecter →"}
+            </button>
+            {/* Demo accounts */}
+            <div style={{marginTop:26,paddingTop:20,borderTop:"1px solid #f0f1f2"}}>
+              <p style={{fontSize:10,color:"#aaa",marginBottom:10,fontWeight:600,textTransform:"uppercase",letterSpacing:"0.06em"}}>Comptes de démonstration</p>
+              <div style={{display:"flex",flexDirection:"column",gap:5}}>
+                {INITIAL_DATA.users.map(u=>(
+                  <button key={u.id} onClick={()=>{setEmail(u.email);setError("");}}
+                    style={{background:"none",border:"1px solid #f0f1f2",borderRadius:6,padding:"7px 12px",cursor:"pointer",textAlign:"left",display:"flex",justifyContent:"space-between",alignItems:"center",fontFamily:"inherit",transition:"border-color 0.15s"}}
+                    onMouseEnter={e=>e.currentTarget.style.borderColor="#e8590c"}
+                    onMouseLeave={e=>e.currentTarget.style.borderColor="#f0f1f2"}>
+                    <span style={{fontSize:12,color:"#1d2d3e",fontWeight:500}}>{u.email}</span>
+                    <span style={{fontSize:10,color:ROLE_COLORS[u.role],background:ROLE_COLORS[u.role]+"18",padding:"2px 8px",borderRadius:4,fontWeight:600}}>{ROLE_LABELS[u.role]}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+};
+
+/* ---- MAIN APP ---- */
+const MODULES=[
+  {id:"dashboard",label:"Accueil",icon:"home",roles:["admin","commercial","comptable","technicien"]},
+  {id:"equipment",label:"Parc",icon:"fork",roles:["admin","commercial","technicien"]},
+  {id:"clients",label:"Clients",icon:"users",roles:["admin","commercial","comptable"]},
+  {id:"contracts",label:"Contrats",icon:"file",roles:["admin","commercial"]},
+  {id:"invoices",label:"Facturation",icon:"card",roles:["admin","commercial","comptable"]},
+  {id:"maintenance",label:"Maintenance",icon:"wrench",roles:["admin","technicien"]},
+  {id:"users",label:"Utilisateurs",icon:"shield",roles:["admin"]},
+];
+
+export default function App(){
+  const [user,setUser]=useState(null);
+  const [active,setActive]=useState("dashboard");
+  const [data,setData]=useState(INITIAL_DATA);
+  if(!user)return <Login onLogin={u=>{setUser(u);}}/>;
+  const perms=PERMISSIONS[user.role]||[];
+  const can=p=>perms.includes(p);
+  const mods=MODULES.filter(m=>m.roles.includes(user.role));
+  const initials=user.name.split(" ").map(n=>n[0]).join("").slice(0,2).toUpperCase();
+  return (
+    <>
+      <style>{GLOBAL_CSS}</style>
+      <div style={{minHeight:"100vh",background:"#f5f6f7",display:"flex",flexDirection:"column"}}>
+        {/* HEADER */}
+        <header style={{background:"#fff",borderBottom:"1px solid #e5e7ea",boxShadow:"0 1px 3px rgba(0,0,0,0.05)",position:"sticky",top:0,zIndex:100}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"0 24px",height:52,borderBottom:"1px solid #f0f1f2"}}>
+            {/* Brand */}
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <div style={{width:34,height:34,background:"#e8590c",borderRadius:7,display:"flex",alignItems:"center",justifyContent:"center"}}>
+                <Ic n="fork" s={17}/>
+              </div>
+              <div style={{display:"flex",flexDirection:"column"}}>
+                <span style={{fontSize:14,fontWeight:800,color:"#1d2d3e",letterSpacing:"-0.01em",lineHeight:1.1}}>ELH LOCEQUIP</span>
+                <span style={{fontSize:9,color:"#e8590c",fontWeight:600,letterSpacing:"0.1em",textTransform:"uppercase"}}>L'art de la manutention</span>
+              </div>
+            </div>
+            {/* User */}
+            <div style={{display:"flex",alignItems:"center",gap:10}}>
+              <div style={{textAlign:"right"}}>
+                <p style={{fontSize:12,fontWeight:600,color:"#1d2d3e",lineHeight:1.1}}>{user.name}</p>
+                <p style={{fontSize:10,color:"#6c757d"}}>{ROLE_LABELS[user.role]}</p>
+              </div>
+              <div style={{width:34,height:34,borderRadius:"50%",background:ROLE_COLORS[user.role]+"18",color:ROLE_COLORS[user.role],display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:700}}>
+                {initials}
+              </div>
+              <button className="btn-ghost" onClick={()=>setUser(null)} style={{padding:"5px 10px",fontSize:12}}>
+                <Ic n="logout" s={13}/>Quitter
+              </button>
+            </div>
+          </div>
+          {/* NAV */}
+          <nav style={{display:"flex",alignItems:"center",paddingLeft:8,overflowX:"auto"}}>
+            {mods.map(m=>(
+              <button key={m.id} className={`nav-tab${active===m.id?" active":""}`} onClick={()=>setActive(m.id)}>
+                <Ic n={m.icon} s={14}/>{m.label}
+              </button>
+            ))}
+          </nav>
+        </header>
+        {/* CONTENT */}
+        <main style={{flex:1,padding:"24px 28px",maxWidth:1400,width:"100%",margin:"0 auto"}}>
+          {active==="dashboard"&&<Dashboard data={data}/>}
+          {active==="equipment"&&<EquipmentModule data={data} setData={setData} canCreate={can("create")} canEdit={can("edit")} canDelete={can("delete")}/>}
+          {active==="clients"&&<ClientsModule data={data} setData={setData} canCreate={can("create")} canEdit={can("edit")} canDelete={can("delete")}/>}
+          {active==="contracts"&&<ContractsModule data={data} setData={setData} canCreate={can("create")} canEdit={can("edit")}/>}
+          {active==="invoices"&&<InvoicesModule data={data} setData={setData} canCreate={can("create")} canEdit={can("edit")}/>}
+          {active==="maintenance"&&<MaintenanceModule data={data} setData={setData} canCreate={can("create")} canEdit={can("edit")}/>}
+          {active==="users"&&<UsersModule data={data} setData={setData}/>}
+        </main>
+        <footer style={{borderTop:"1px solid #e5e7ea",background:"#fff",padding:"10px 28px",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <span style={{fontSize:11,color:"#aaa"}}>ELH LOCEQUIP · ERP v1.0</span>
+          <span style={{fontSize:11,color:"#aaa"}}>© {new Date().getFullYear()} Tous droits réservés</span>
+        </footer>
+      </div>
+    </>
+  );
+}
